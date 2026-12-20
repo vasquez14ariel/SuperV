@@ -1,0 +1,10 @@
+pages:
+  stage: deploy
+  script:
+    - echo "Deploying to GitHub Pages"
+  artifacts:
+    paths:
+      - public
+  only:
+    - main
+    
