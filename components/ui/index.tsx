@@ -81,23 +81,59 @@ export function Field({ label, error, hint, children, className, required }: { l
 export function Modal({ open, onClose, title, subtitle, children, footer, size = 'md' }: { open: boolean; onClose: () => void; title: string; subtitle?: string; children: React.ReactNode; footer?: React.ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   const ref = useRef<HTMLDivElement>(null);
   const tid = useId();
-  useEffect(() => {
-    if (!open) return;
-    const prev = document.activeElement as HTMLElement | null;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'Tab' && ref.current) { // focus trap
-        const f = ref.current.querySelectorAll<HTMLElement>('a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])');
-        if (!f.length) return;
-        const first = f[0], last = f[f.length - 1];
-        if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  const onCloseRef = useRef(onClose);
+onCloseRef.current = onClose;
+useEffect(() => {
+  if (!open) return;
+
+  const prev = document.activeElement as HTMLElement | null;
+  const previousOverflow = document.body.style.overflow;
+
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      onCloseRef.current();
+      return;
+    }
+
+    if (e.key === 'Tab' && ref.current) {
+      const elements = ref.current.querySelectorAll<HTMLElement>(
+        'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
+      );
+
+      if (!elements.length) return;
+
+      const first = elements[0];
+      const last = elements[elements.length - 1];
+
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
       }
-    };
-    document.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
-    setTimeout(() => ref.current?.querySelector<HTMLElement>('input,select,textarea')?.focus() ?? ref.current?.focus(), 30);
-    return () => { document.removeEventListener('keydown', onKey); document.body.style.overflow = ''; prev?.focus?.(); };
-  }, [open, onClose]);
+    }
+  };
+
+  document.addEventListener('keydown', onKey);
+  document.body.style.overflow = 'hidden';
+
+  const timer = window.setTimeout(() => {
+    const target = ref.current?.querySelector<HTMLElement>(
+      'input,select,textarea'
+    );
+
+    (target ?? ref.current)?.focus();
+  }, 30);
+
+  return () => {
+    window.clearTimeout(timer);
+    document.removeEventListener('keydown', onKey);
+    document.body.style.overflow = previousOverflow;
+    prev?.focus?.();
+  };
+}, [open]);
   if (!open) return null;
   const w = { sm: 'max-w-md', md: 'max-w-2xl', lg: 'max-w-4xl', xl: 'max-w-6xl' }[size];
   return (
