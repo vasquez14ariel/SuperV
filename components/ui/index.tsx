@@ -1,5 +1,6 @@
 'use client';
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { cn } from '@/lib/utils';
 import { Loader2, X } from 'lucide-react';
 
@@ -81,72 +82,82 @@ export function Field({ label, error, hint, children, className, required }: { l
 export function Modal({ open, onClose, title, subtitle, children, footer, size = 'md' }: { open: boolean; onClose: () => void; title: string; subtitle?: string; children: React.ReactNode; footer?: React.ReactNode; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   const ref = useRef<HTMLDivElement>(null);
   const tid = useId();
+  const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
-onCloseRef.current = onClose;
-useEffect(() => {
-  if (!open) return;
+  onCloseRef.current = onClose;
 
-  const prev = document.activeElement as HTMLElement | null;
-  const previousOverflow = document.body.style.overflow;
+  useEffect(() => {
+    setPortalTarget(document.body);
+  }, []);
 
-  const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      onCloseRef.current();
-      return;
-    }
+  useEffect(() => {
+    if (!open || !portalTarget) return;
 
-    if (e.key === 'Tab' && ref.current) {
-      const elements = ref.current.querySelectorAll<HTMLElement>(
-        'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
-      );
+    const prev = document.activeElement as HTMLElement | null;
+    const previousOverflow = document.body.style.overflow;
+    const getFocusableElements = () =>
+      Array.from(
+        ref.current?.querySelectorAll<HTMLElement>(
+          'a[href],button:not(:disabled),input:not(:disabled):not([type="hidden"]),select:not(:disabled),textarea:not(:disabled),[contenteditable="true"],[tabindex]:not([tabindex="-1"])'
+        ) ?? []
+      ).filter((element) => element.getAttribute('aria-hidden') !== 'true' && element.getClientRects().length > 0);
 
-      if (!elements.length) return;
-
-      const first = elements[0];
-      const last = elements[elements.length - 1];
-
-      if (e.shiftKey && document.activeElement === first) {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
         e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first.focus();
+        onCloseRef.current();
+        return;
       }
-    }
-  };
 
-  document.addEventListener('keydown', onKey);
-  document.body.style.overflow = 'hidden';
+      if (e.key === 'Tab' && ref.current) {
+        const elements = getFocusableElements();
 
-  const timer = window.setTimeout(() => {
-    const target = ref.current?.querySelector<HTMLElement>(
-      'input,select,textarea'
-    );
+        if (!elements.length) return;
 
-    (target ?? ref.current)?.focus();
-  }, 30);
+        const first = elements[0];
+        const last = elements[elements.length - 1];
 
-  return () => {
-    window.clearTimeout(timer);
-    document.removeEventListener('keydown', onKey);
-    document.body.style.overflow = previousOverflow;
-    prev?.focus?.();
-  };
-}, [open]);
-  if (!open) return null;
+        if (e.shiftKey && (document.activeElement === first || !ref.current.contains(document.activeElement))) {
+          e.preventDefault();
+          last.focus({ preventScroll: true });
+        } else if (!e.shiftKey && (document.activeElement === last || !ref.current.contains(document.activeElement))) {
+          e.preventDefault();
+          first.focus({ preventScroll: true });
+        }
+      }
+    };
+
+    document.addEventListener('keydown', onKey);
+    document.body.style.overflow = 'hidden';
+
+    const timer = window.setTimeout(() => {
+      const focusable = getFocusableElements();
+      const target = focusable.find((element) => element.matches('input:not([type="hidden"]),select,textarea')) ?? focusable[0];
+
+      (target ?? ref.current)?.focus({ preventScroll: true });
+    }, 30);
+
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = previousOverflow;
+      prev?.focus?.({ preventScroll: true });
+    };
+  }, [open, portalTarget]);
+  if (!open || !portalTarget) return null;
   const w = { sm: 'max-w-md', md: 'max-w-2xl', lg: 'max-w-4xl', xl: 'max-w-6xl' }[size];
-  return (
+  return createPortal(
     <div className="no-print fixed inset-0 z-[90] flex items-end justify-center bg-black/60 p-0 backdrop-blur-sm sm:items-center sm:p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={tid} tabIndex={-1} className={cn('glass animate-fadeUp flex max-h-[92vh] w-full flex-col !rounded-b-none sm:!rounded-b-2xl', w)}>
-        <div className="flex items-start justify-between gap-4 border-b border-fg/10 px-5 py-4">
+      <div ref={ref} role="dialog" aria-modal="true" aria-labelledby={tid} tabIndex={-1} className={cn('glass animate-fadeUp flex max-h-[calc(100vh-1rem)] min-h-0 w-full flex-col !rounded-b-none sm:max-h-[calc(100vh-2rem)] sm:!rounded-b-2xl supports-[height:100dvh]:max-h-[calc(100dvh-1rem)] sm:supports-[height:100dvh]:max-h-[calc(100dvh-2rem)]', w)}>
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-fg/10 px-5 py-4">
           <div><h2 id={tid} className="text-lg font-bold">{title}</h2>{subtitle && <p className="mt-0.5 text-xs text-muted">{subtitle}</p>}</div>
           <Button variant="ghost" size="icon" onClick={onClose} aria-label="Close dialog"><X className="h-5 w-5" /></Button>
         </div>
-        <div className="overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-fg/10 px-5 py-3">{footer}</div>}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4">{children}</div>
+        {footer && <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-fg/10 px-5 py-3">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    portalTarget
   );
 }
 
